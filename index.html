@@ -8,7 +8,10 @@
     body { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
     textarea { box-sizing: border-box; display: block; width: 100%; margin: .5rem 0; padding: .5rem; font: inherit; }
     button { padding: .4rem .8rem; font: inherit; }
-    pre { white-space: pre-wrap; }
+    .notice { margin: 1rem 0; padding: .75rem 1rem; border-left: 4px solid #c58a00; background: #fff6e0; }
+    .notice.error { border-color: #b3261e; background: #fdecea; }
+    .topic { font-weight: 600; }
+    [hidden] { display: none !important; }
   </style>
 </head>
 <body>
@@ -18,18 +21,79 @@
     <textarea id="message" rows="4"></textarea>
     <button type="submit">Разобрать заявку</button>
   </form>
-  <pre id="result" aria-live="polite"></pre>
+
+  <div id="status" role="status" aria-live="polite"></div>
+
+  <section id="result" hidden>
+    <p>Тема: <span id="topic" class="topic"></span></p>
+    <label for="draft">Черновик ответа (проверьте и отредактируйте перед отправкой)</label>
+    <textarea id="draft" rows="6"></textarea>
+  </section>
+
   <script type="module">
+    const TOPIC_LABELS = { delivery: "Доставка", pricing: "Цены", other: "Другое" };
+    const MESSAGES = {
+      manual_review: "Не удалось автоматически разобрать заявку. Определите тему и подготовьте ответ вручную.",
+      invalid_input: "Введите текст заявки.",
+      error: "Сервис временно недоступен. Попробуйте ещё раз или обработайте заявку вручную.",
+    };
+
     const form = document.querySelector("form");
+    const button = form.querySelector("button");
+    const message = document.querySelector("#message");
+    const status = document.querySelector("#status");
     const result = document.querySelector("#result");
+    const topic = document.querySelector("#topic");
+    const draft = document.querySelector("#draft");
+
+    function clearResult() {
+      result.hidden = true;
+      topic.textContent = "";
+      draft.value = "";
+    }
+
+    function showNotice(text, kind = "warning") {
+      status.className = kind === "error" ? "notice error" : "notice";
+      status.textContent = text;
+    }
+
+    function clearNotice() {
+      status.className = "";
+      status.textContent = "";
+    }
+
+    function render(body) {
+      if (body?.status === "ready") {
+        clearNotice();
+        topic.textContent = TOPIC_LABELS[body.topic] ?? body.topic;
+        draft.value = body.draft;
+        result.hidden = false;
+        return;
+      }
+      clearResult();
+      if (body?.status === "manual_review") showNotice(MESSAGES.manual_review);
+      else if (body?.status === "invalid_input") showNotice(MESSAGES.invalid_input, "error");
+      else showNotice(MESSAGES.error, "error");
+    }
+
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const reply = await fetch("/api/triage", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: document.querySelector("#message").value }),
-      });
-      result.textContent = JSON.stringify(await reply.json(), null, 2);
+      clearResult();
+      showNotice("Разбираем заявку…");
+      button.disabled = true;
+      let body = null;
+      try {
+        const reply = await fetch("/api/triage", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: message.value }),
+        });
+        body = await reply.json();
+      } catch {
+        body = null;
+      }
+      button.disabled = false;
+      render(body);
     });
   </script>
 </body>
